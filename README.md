@@ -27,4 +27,4 @@ pip install -r requirements.txt
 
 ## Usage Guide
 ## Model details
-## Limitations and future improvment
+## Limitations and Future Improvment
