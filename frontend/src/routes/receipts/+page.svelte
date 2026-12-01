@@ -14,6 +14,10 @@
 	let savingEdit = $state(false);
 	let editForm = $state(null);
 	let editError = $state("");
+	let detailId = $state(null);
+	let detailLoadingId = $state(null);
+	let scanDetail = $state(null);
+	let detailError = $state("");
 
 	onMount(() => {
 		void loadScans();
@@ -42,6 +46,44 @@
 		}
 	}
 
+	/** @param {number} scanId */
+	async function loadDetails(scanId) {
+		detailLoadingId = scanId;
+		detailError = "";
+		scanDetail = null;
+		try {
+			const response = await fetch(`${API_URL}/scans/${scanId}`);
+			if (!response.ok) {
+				throw new Error(`Could not load receipt details (${response.status}).`);
+			}
+			const record = await response.json();
+			if (detailId === scanId) scanDetail = record;
+		} catch (e) {
+			if (detailId === scanId) {
+				detailError =
+					e instanceof TypeError
+						? `Could not reach the server at ${API_URL}. Is the backend running?`
+						: e instanceof Error
+							? e.message
+							: String(e);
+			}
+		} finally {
+			if (detailLoadingId === scanId) detailLoadingId = null;
+		}
+	}
+
+	/** @param {{ id: number }} scan */
+	async function toggleDetails(scan) {
+		if (detailId === scan.id) {
+			detailId = null;
+			scanDetail = null;
+			detailError = "";
+			return;
+		}
+		detailId = scan.id;
+		await loadDetails(scan.id);
+	}
+
 	/** @param {{ id: number, store: string | null }} scan */
 	async function deleteScan(scan) {
 		const name = scan.store || `Receipt #${scan.id}`;
@@ -67,6 +109,10 @@
 			}
 
 			scans = scans.filter((entry) => entry.id !== scan.id);
+			if (detailId === scan.id) {
+				detailId = null;
+				scanDetail = null;
+			}
 		} catch (e) {
 			deleteError =
 				e instanceof TypeError
@@ -82,6 +128,9 @@
 	/** @param {{ id: number }} scan */
 	async function editScan(scan) {
 		editingId = scan.id;
+		detailId = null;
+		scanDetail = null;
+		detailError = "";
 		loadingEdit = true;
 		editError = "";
 		editForm = null;
@@ -252,18 +301,30 @@
 	<ul class="receipts">
 		{#each scans as scan (scan.id)}
 			<li class="receipt">
-				<img
-					src={`${API_URL}/scans/${scan.id}/image`}
-					alt={`Receipt ${scan.id}`}
-					loading="lazy"
-				/>
-				<div class="details">
-					<h2>{scan.store || `Receipt #${scan.id}`}</h2>
-					<p>{scan.date || "Receipt date not detected"}</p>
-					<small>Saved {scan.created_at}</small>
-				</div>
-				<div class="receipt-actions">
+				<button
+					type="button"
+					class="receipt-summary"
+					onclick={() => toggleDetails(scan)}
+					aria-expanded={detailId === scan.id}
+					aria-controls={`scan-details-${scan.id}`}
+					disabled={editingId !== null || deletingId !== null}
+				>
+					<img
+						src={`${API_URL}/scans/${scan.id}/image`}
+						alt=""
+						loading="lazy"
+					/>
+					<div class="summary-text">
+						<h2>{scan.store || `Receipt #${scan.id}`}</h2>
+						<p>{scan.date || "Receipt date not detected"}</p>
+						<small>Saved {scan.created_at}</small>
+					</div>
 					<strong class="total">{peso(scan.total)}</strong>
+					<span class="summary-expander">
+						{detailId === scan.id ? "Hide details" : "View details"}
+					</span>
+				</button>
+				<div class="receipt-actions">
 					<button
 						type="button"
 						onclick={() => editScan(scan)}
@@ -282,6 +343,58 @@
 						{deletingId === scan.id ? "Deleting..." : "Delete"}
 					</button>
 				</div>
+				{#if detailId === scan.id}
+					<section id={`scan-details-${scan.id}`} class="full-details">
+						{#if detailLoadingId === scan.id}
+							<p class="notice">Loading full receipt details...</p>
+						{:else if detailError}
+							<p class="error" role="alert">{detailError}</p>
+							<button type="button" onclick={() => loadDetails(scan.id)}>
+								Retry
+							</button>
+						{:else if scanDetail}
+							<div class="detail-overview">
+								<img
+									class="full-image"
+									src={`${API_URL}/scans/${scan.id}/image`}
+									alt={`Full image of receipt ${scan.id}`}
+								/>
+								<dl>
+									<dt>Store</dt>
+									<dd>{scanDetail.store || "Not detected"}</dd>
+									<dt>Receipt date</dt>
+									<dd>{scanDetail.date || "Not detected"}</dd>
+									<dt>Total</dt>
+									<dd>{peso(scanDetail.total)}</dd>
+									<dt>Saved</dt>
+									<dd>{scanDetail.created_at}</dd>
+								</dl>
+							</div>
+
+							<section class="detail-items">
+								<h3>Items</h3>
+								{#if scanDetail.items?.length}
+									<table>
+										<thead>
+											<tr><th>Item</th><th class="num">Price</th></tr>
+										</thead>
+										<tbody>
+											{#each scanDetail.items as item}
+												<tr>
+													<td>{item.name}</td>
+													<td class="num">{peso(item.price)}</td>
+												</tr>
+											{/each}
+										</tbody>
+									</table>
+								{:else}
+									<p>No line items were detected for this receipt.</p>
+								{/if}
+							</section>
+
+						{/if}
+					</section>
+				{/if}
 				{#if editingId === scan.id}
 					<div class="editor">
 						{#if loadingEdit}
@@ -369,7 +482,7 @@
 		margin: 0.5rem 0;
 	}
 	.heading p,
-	.details p {
+	.summary-text p {
 		margin: 0;
 		color: #64748b;
 	}
@@ -421,7 +534,28 @@
 		border-radius: 12px;
 		background: white;
 	}
-	.receipt img {
+	.receipt-summary {
+		display: flex;
+		min-width: 0;
+		flex: 1 1 28rem;
+		align-items: center;
+		gap: 1rem;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-weight: 400;
+		text-align: left;
+	}
+	.receipt-summary:hover:not(:disabled) {
+		background: #f8fafc;
+	}
+	.receipt-summary:focus-visible {
+		outline: 2px solid #0f766e;
+		outline-offset: 3px;
+	}
+	.receipt-summary img {
 		width: 4.5rem;
 		height: 5.5rem;
 		flex: 0 0 auto;
@@ -429,27 +563,85 @@
 		background: #f1f5f9;
 		object-fit: contain;
 	}
-	.details {
+	.summary-text {
 		min-width: 0;
 		flex: 1;
 	}
-	.details h2 {
+	.summary-text h2 {
 		overflow: hidden;
 		margin: 0 0 0.3rem;
 		font-size: 1rem;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.details small {
+	.summary-text small {
 		display: block;
 		margin-top: 0.35rem;
 		color: #64748b;
+	}
+	.summary-expander {
+		color: #0f766e;
+		font-size: 0.85rem;
+		font-weight: 600;
+		white-space: nowrap;
 	}
 	.receipt-actions {
 		display: flex;
 		flex: 0 0 auto;
 		align-items: center;
 		gap: 0.65rem;
+	}
+	.full-details {
+		width: 100%;
+		flex: 0 0 100%;
+		padding-top: 0.75rem;
+		border-top: 1px solid #e2e8f0;
+	}
+	.detail-overview {
+		display: grid;
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+		align-items: start;
+		gap: 1rem;
+	}
+	.full-image {
+		width: 100%;
+		max-height: 24rem;
+		border-radius: 8px;
+		background: #f1f5f9;
+		object-fit: contain;
+	}
+	.detail-overview dl {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		gap: 0.45rem 1rem;
+		margin: 0;
+	}
+	.detail-overview dt {
+		color: #64748b;
+	}
+	.detail-overview dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.detail-items {
+		margin-top: 1rem;
+	}
+	.detail-items h3 {
+		margin: 0 0 0.5rem;
+		font-size: 1rem;
+	}
+	.detail-items table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+	.detail-items th,
+	.detail-items td {
+		padding: 0.45rem 0;
+		border-bottom: 1px solid #e2e8f0;
+		text-align: left;
+	}
+	.detail-items .num {
+		text-align: right;
 	}
 	.editor {
 		width: 100%;
@@ -505,9 +697,19 @@
 		.receipt {
 			gap: 0.65rem;
 		}
-		.receipt img {
+		.receipt-summary {
+			flex-basis: 100%;
+			gap: 0.65rem;
+		}
+		.receipt-summary img {
 			width: 3.5rem;
 			height: 4.5rem;
+		}
+		.summary-expander {
+			font-size: 0.75rem;
+		}
+		.detail-overview {
+			grid-template-columns: 1fr;
 		}
 		.total {
 			font-size: 0.9rem;
