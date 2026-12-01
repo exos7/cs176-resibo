@@ -1,29 +1,48 @@
-<script>
+<script lang="ts">
 	import { onMount } from "svelte";
 
-	const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+	type ScanSummary = {
+		id: number;
+		created_at: string;
+		store: string | null;
+		date: string | null;
+		total: number | null;
+	};
+	type ReceiptItem = { name: string; price: number };
+	type ScanDetail = ScanSummary & {
+		items: ReceiptItem[];
+		raw_lines: string[];
+	};
+	type EditableItem = { name: string; price: string | number | null };
+	type EditForm = {
+		store: string;
+		date: string;
+		total: string | number | null;
+		items: EditableItem[];
+	};
 
-	/** @type {{ id: number, created_at: string, store: string | null, date: string | null, total: number | null }[]} */
-	let scans = $state([]);
-	let loading = $state(true);
-	let error = $state("");
-	let deletingId = $state(null);
-	let deleteError = $state("");
-	let editingId = $state(null);
-	let loadingEdit = $state(false);
-	let savingEdit = $state(false);
-	let editForm = $state(null);
-	let editError = $state("");
-	let detailId = $state(null);
-	let detailLoadingId = $state(null);
-	let scanDetail = $state(null);
-	let detailError = $state("");
+	const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+
+	let scans: ScanSummary[] = $state([]);
+	let loading: boolean = $state(true);
+	let error: string = $state("");
+	let deletingId: number | null = $state(null);
+	let deleteError: string = $state("");
+	let editingId: number | null = $state(null);
+	let loadingEdit: boolean = $state(false);
+	let savingEdit: boolean = $state(false);
+	let editForm: EditForm | null = $state(null);
+	let editError: string = $state("");
+	let detailId: number | null = $state(null);
+	let detailLoadingId: number | null = $state(null);
+	let scanDetail: ScanDetail | null = $state(null);
+	let detailError: string = $state("");
 
 	onMount(() => {
 		void loadScans();
 	});
 
-	async function loadScans() {
+	async function loadScans(): Promise<void> {
 		loading = true;
 		error = "";
 
@@ -46,8 +65,7 @@
 		}
 	}
 
-	/** @param {number} scanId */
-	async function loadDetails(scanId) {
+	async function loadDetails(scanId: number): Promise<void> {
 		detailLoadingId = scanId;
 		detailError = "";
 		scanDetail = null;
@@ -56,7 +74,7 @@
 			if (!response.ok) {
 				throw new Error(`Could not load receipt details (${response.status}).`);
 			}
-			const record = await response.json();
+			const record: ScanDetail = await response.json();
 			if (detailId === scanId) scanDetail = record;
 		} catch (e) {
 			if (detailId === scanId) {
@@ -72,8 +90,7 @@
 		}
 	}
 
-	/** @param {{ id: number }} scan */
-	async function toggleDetails(scan) {
+	async function toggleDetails(scan: ScanSummary): Promise<void> {
 		if (detailId === scan.id) {
 			detailId = null;
 			scanDetail = null;
@@ -84,8 +101,7 @@
 		await loadDetails(scan.id);
 	}
 
-	/** @param {{ id: number, store: string | null }} scan */
-	async function deleteScan(scan) {
+	async function deleteScan(scan: ScanSummary): Promise<void> {
 		const name = scan.store || `Receipt #${scan.id}`;
 		if (
 			!window.confirm(
@@ -125,8 +141,7 @@
 		}
 	}
 
-	/** @param {{ id: number }} scan */
-	async function editScan(scan) {
+	async function editScan(scan: ScanSummary): Promise<void> {
 		editingId = scan.id;
 		detailId = null;
 		scanDetail = null;
@@ -141,7 +156,7 @@
 				throw new Error(`Could not load receipt details (${response.status}).`);
 			}
 
-			const record = await response.json();
+			const record: ScanDetail = await response.json();
 			editForm = {
 				store: record.store ?? "",
 				date: record.date ?? "",
@@ -164,19 +179,17 @@
 		}
 	}
 
-	function addItem() {
+	function addItem(): void {
 		if (!editForm) return;
 		editForm.items = [...editForm.items, { name: "", price: "" }];
 	}
 
-	/** @param {number} index */
-	function removeItem(index) {
+	function removeItem(index: number): void {
 		if (!editForm) return;
 		editForm.items = editForm.items.filter((_, itemIndex) => itemIndex !== index);
 	}
 
-	/** @param {SubmitEvent} event @param {number} scanId */
-	async function saveEdit(event, scanId) {
+	async function saveEdit(event: SubmitEvent, scanId: number): Promise<void> {
 		event.preventDefault();
 		if (!editForm) return;
 
@@ -187,7 +200,7 @@
 			return;
 		}
 
-		const items = [];
+		const items: ReceiptItem[] = [];
 		for (let index = 0; index < editForm.items.length; index += 1) {
 			const item = editForm.items[index];
 			const name = item.name.trim();
@@ -236,7 +249,7 @@
 				throw new Error(`Could not save receipt changes (${response.status}).`);
 			}
 
-			const updated = await response.json();
+			const updated: ScanDetail = await response.json();
 			scans = scans.map((scan) =>
 				scan.id === scanId
 					? { ...scan, store: updated.store, date: updated.date, total: updated.total }
@@ -256,14 +269,13 @@
 		}
 	}
 
-	function cancelEdit() {
+	function cancelEdit(): void {
 		editingId = null;
 		editForm = null;
 		editError = "";
 	}
 
-	/** @param {number | null} amount */
-	function peso(amount) {
+	function peso(amount: number | null): string {
 		return amount == null
 			? "—"
 			: amount.toLocaleString("en-PH", {
