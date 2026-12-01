@@ -35,7 +35,8 @@ def init_db() -> None:
                 raw_lines    TEXT NOT NULL,   -- OCR text rows, JSON array
                 store        TEXT,
                 date         TEXT,
-                total        REAL
+                total        REAL,
+                category     TEXT
             );
 
             CREATE TABLE IF NOT EXISTS scan_items (
@@ -48,6 +49,14 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_items_scan ON scan_items(scan_id);
             """
         )
+        _migrate_db(conn)
+
+
+def _migrate_db(conn) -> None:
+    # Add columns introduced after the initial schema so existing DBs upgrade in place.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(scans)").fetchall()}
+    if "category" not in cols:
+        conn.execute("ALTER TABLE scans ADD COLUMN category TEXT")
 
 
 def save_scan(
@@ -60,8 +69,8 @@ def save_scan(
     with get_conn() as conn:
         cur = conn.execute(
             """INSERT INTO scans
-               (filename, content_type, image, raw_lines, store, date, total)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (filename, content_type, image, raw_lines, store, date, total, category)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 filename,
                 content_type,
@@ -70,6 +79,7 @@ def save_scan(
                 result["store"],
                 result["date"],
                 result["total"],
+                result.get("category"),
             ),
         )
         scan_id = cur.lastrowid
@@ -90,7 +100,7 @@ def list_scans() -> list[dict]:
     # Leaves out the image blob and raw text so the list stays small
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, created_at, store, date, total FROM scans ORDER BY id DESC"
+            "SELECT id, created_at, store, date, total, category FROM scans ORDER BY id DESC"
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -98,7 +108,7 @@ def list_scans() -> list[dict]:
 def get_scan(scan_id: int) -> dict | None:
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT id, created_at, store, date, total, raw_lines FROM scans WHERE id = ?",
+            "SELECT id, created_at, store, date, total, category, raw_lines FROM scans WHERE id = ?",
             (scan_id,),
         ).fetchone()
         if row is None:

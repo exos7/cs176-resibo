@@ -97,7 +97,9 @@ class ScanResult(BaseModel):
     store: str | None = None
     date: str | None = None
     total: float | None = None
+    category: str | None = None
     items: list[Item] = []
+
 
 class ScanRecord(ScanResult):
     created_at: str
@@ -129,12 +131,30 @@ PRICE_RE = re.compile(r"(\d{1,3}(?:,\d{3})*(?:\.\d{2}))\s*$")
 DATE_RE = re.compile(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})")
 SKIP = ("subtotal", "change", "cash", "vat", "tax", "discount", "tendered")
 
+CATEGORY_KEYWORDS = {
+    "Groceries": ("grocery", "supermarket", "market", "produce", "bakery", "deli"),
+    "Dining": ("restaurant", "cafe", "coffee", "fast food", "diner", "pizza", "burger"),
+    "Pharmacy": ("pharmacy", "drugstore", "medicine", "drugs"),
+    "Fuel": ("gas", "fuel", "petrol", "diesel", "station"),
+    "Retail": ("mall", "department store", "retail", "shop", "store"),
+    "Utilities": ("electric", "water", "internet", "phone", "utility", "bill"),
+}
 
-def parse_receipt(lines: list[str]) -> ScanResult:
+
+def detect_category(lines: list[str]) -> str | None:
+    joined = " ".join(lines).lower()
+    for category, keywords in CATEGORY_KEYWORDS.items():
+        if any(k in joined for k in keywords):
+            return category
+    return None
+
+
+def parse_receipt(lines: list[str], category: str | None = None) -> ScanResult:
     store = lines[0] if lines else None
     date = None
     total = None
     items: list[Item] = []
+    category_value = category
 
     for line in lines:
         low = line.lower()
@@ -154,7 +174,7 @@ def parse_receipt(lines: list[str]) -> ScanResult:
             if name:
                 items.append(Item(name=name, price=price))
 
-    return ScanResult(store=store, date=date, total=total, items=items)
+    return ScanResult(store=store, date=date, total=total, category=category_value, items=items)
 
 
 # ---------- Routes ----------
@@ -173,6 +193,8 @@ async def scan(file: UploadFile = File(...)):
 
     lines = await run_in_threadpool(run_ocr, image)
     result = parse_receipt(lines)
+    category = detect_category(lines) or result.category
+    result.category = category
     result.id = await run_in_threadpool(
         db.save_scan,
         file.filename,
