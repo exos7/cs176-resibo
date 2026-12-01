@@ -3,7 +3,7 @@
 
 	const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
-	/** @type {{ id: number, created_at: string, store: string | null, date: string | null, total: number | null }[]} */
+	/** @type {{ id: number, created_at: string, store: string | null, date: string | null, total: number | null, category: string | null }[]} */
 	let scans = $state([]);
 	let loading = $state(true);
 	let error = $state("");
@@ -117,6 +117,7 @@
 				<div class="details">
 					<h2>{scan.store || `Receipt #${scan.id}`}</h2>
 					<p>{scan.date || "Receipt date not detected"}</p>
+					{#if scan.category}<p class="category">{scan.category}</p>{/if}
 					<small>Saved {scan.created_at}</small>
 				</div>
 				<div class="receipt-actions">

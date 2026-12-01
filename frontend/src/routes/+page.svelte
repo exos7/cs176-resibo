@@ -9,7 +9,7 @@
 	let dragging = $state(false);
 	let loading = $state(false);
 	let error = $state("");
-	/** @type {{ store?: string, date?: string, total?: number, items?: { name: string, price: number }[] } | null} */
+	/** @type {{ store?: string, date?: string, total?: number, category?: string, items?: { name: string, price: number }[] } | null} */
 	let result = $state(null);
 
 	/** @type {HTMLInputElement} */
@@ -149,6 +149,8 @@
 			<dd>{result.store ?? "—"}</dd>
 			<dt>Date</dt>
 			<dd>{result.date ?? "—"}</dd>
+			<dt>Category</dt>
+			<dd>{result.category ?? "—"}</dd>
 			<dt>Total</dt>
 			<dd class="total">{peso(result.total)}</dd>
 		</dl>

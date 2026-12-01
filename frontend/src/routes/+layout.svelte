@@ -9,7 +9,7 @@
 </script>
 
 <header>
-	<strong>RESIBO</strong>
+	<strong>R.E.S.I.B.O.</strong>
 	<nav>
 		{#each links as l}
 			<a
