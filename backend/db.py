@@ -80,6 +80,12 @@ def save_scan(
         return scan_id
 
 
+def delete_scan(scan_id: int) -> bool:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM scans WHERE id = ?", (scan_id,))
+        return cur.rowcount > 0
+
+
 def list_scans() -> list[dict]:
     # Leaves out the image blob and raw text so the list stays small
     with get_conn() as conn:

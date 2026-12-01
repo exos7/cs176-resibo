@@ -189,6 +189,13 @@ def list_scans():
     return db.list_scans()
 
 
+@app.delete("/scans/{scan_id}", status_code=204)
+def delete_scan(scan_id: int):
+    if not db.delete_scan(scan_id):
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    return Response(status_code=204)
+
+
 @app.get("/scans/{scan_id}", response_model=ScanRecord)
 def get_scan(scan_id: int):
     rec = db.get_scan(scan_id)
