@@ -9,7 +9,7 @@
 	let dragging = $state(false);
 	let loading = $state(false);
 	let error = $state("");
-	/** @type {{ store?: string, date?: string, total?: number, category?: string, items?: { name: string, price: number }[] } | null} */
+	/** @type {{ id?: number, store?: string, date?: string, total?: number, category?: string, items?: { name: string, price: number }[] } | null} */
 	let result = $state(null);
 
 	/** @type {HTMLInputElement} */
@@ -179,6 +179,12 @@
 				</tbody>
 			</table>
 		{/if}
+
+		{#if result.id}
+			<p class="saved">
+				Saved. <a href="/receipts">View it in receipt history</a> to edit the details.
+			</p>
+		{/if}
 	</section>
 {/if}
 
@@ -295,5 +301,10 @@
 	}
 	.num {
 		text-align: right;
+	}
+	.saved {
+		margin: 1rem 0 0;
+		color: #0f766e;
+		font-weight: 600;
 	}
 </style>

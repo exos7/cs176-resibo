@@ -99,8 +99,14 @@ def delete_scan(scan_id: int) -> bool:
 def update_scan(scan_id: int, result: dict) -> bool:
     with get_conn() as conn:
         cur = conn.execute(
-            "UPDATE scans SET store = ?, date = ?, total = ? WHERE id = ?",
-            (result["store"], result["date"], result["total"], scan_id),
+            "UPDATE scans SET store = ?, date = ?, total = ?, category = ? WHERE id = ?",
+            (
+                result["store"],
+                result["date"],
+                result["total"],
+                result.get("category"),
+                scan_id,
+            ),
         )
         if cur.rowcount == 0:
             return False

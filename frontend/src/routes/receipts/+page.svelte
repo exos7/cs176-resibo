@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { env } from "$env/dynamic/public";
 
 	type ScanSummary = {
 		id: number;
@@ -7,6 +8,7 @@
 		store: string | null;
 		date: string | null;
 		total: number | null;
+		category: string | null;
 	};
 	type ReceiptItem = { name: string; price: number };
 	type ScanDetail = ScanSummary & {
@@ -17,11 +19,15 @@
 	type EditForm = {
 		store: string;
 		date: string;
+		category: string;
 		total: string | number | null;
 		items: EditableItem[];
 	};
 
-	const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+	const API_URL: string = env.PUBLIC_API_URL ?? "http://localhost:8000";
+
+	// Keep in sync with CATEGORY_KEYWORDS in the backend's main.py
+	const CATEGORIES = ["Groceries", "Dining", "Pharmacy", "Fuel", "Retail", "Utilities"];
 
 	let scans: ScanSummary[] = $state([]);
 	let loading: boolean = $state(true);
@@ -37,12 +43,6 @@
 	let detailLoadingId: number | null = $state(null);
 	let scanDetail: ScanDetail | null = $state(null);
 	let detailError: string = $state("");
-	/** @type {{ id: number, created_at: string, store: string | null, date: string | null, total: number | null, category: string | null }[]} */
-	let scans = $state([]);
-	let loading = $state(true);
-	let error = $state("");
-	let deletingId = $state(null);
-	let deleteError = $state("");
 
 	onMount(() => {
 		void loadScans();
@@ -166,6 +166,7 @@
 			editForm = {
 				store: record.store ?? "",
 				date: record.date ?? "",
+				category: record.category ?? "",
 				total: record.total == null ? "" : String(record.total),
 				items: (record.items ?? []).map((item) => ({
 					name: item.name,
@@ -223,14 +224,20 @@
 			items.push({ name, price });
 		}
 
-		if (total !== null) {
+		// Receipts often have VAT, discounts or skipped lines, so a mismatch is a
+		// warning rather than a blocker.
+		if (total !== null && items.length > 0) {
 			const itemsTotalCents = items.reduce(
 				(sum, item) => sum + Math.round((item.price + Number.EPSILON) * 100),
 				0,
 			);
 			const totalCents = Math.round((total + Number.EPSILON) * 100);
-			if (itemsTotalCents !== totalCents) {
-				editError = `The items add up to ${peso(itemsTotalCents / 100)}, but the receipt total is ${peso(total)}. Update the items or total before saving.`;
+			if (
+				itemsTotalCents !== totalCents &&
+				!window.confirm(
+					`The items add up to ${peso(itemsTotalCents / 100)}, but the receipt total is ${peso(total)}. Save anyway?`,
+				)
+			) {
 				return;
 			}
 		}
@@ -244,6 +251,7 @@
 				body: JSON.stringify({
 					store: editForm.store.trim() || null,
 					date: editForm.date.trim() || null,
+					category: editForm.category || null,
 					total,
 					items,
 				}),
@@ -258,7 +266,13 @@
 			const updated: ScanDetail = await response.json();
 			scans = scans.map((scan) =>
 				scan.id === scanId
-					? { ...scan, store: updated.store, date: updated.date, total: updated.total }
+					? {
+							...scan,
+							store: updated.store,
+							date: updated.date,
+							total: updated.total,
+							category: updated.category,
+						}
 					: scan,
 			);
 			editingId = null;
@@ -335,7 +349,9 @@
 					<div class="summary-text">
 						<h2>{scan.store || `Receipt #${scan.id}`}</h2>
 						<p>{scan.date || "Receipt date not detected"}</p>
-					{#if scan.category}<p class="category">{scan.category}</p>{/if}
+						{#if scan.category}
+							<p class="category">{scan.category}</p>
+						{/if}
 						<small>Saved {scan.created_at}</small>
 					</div>
 					<strong class="total">{peso(scan.total)}</strong>
@@ -383,6 +399,8 @@
 									<dd>{scanDetail.store || "Not detected"}</dd>
 									<dt>Receipt date</dt>
 									<dd>{scanDetail.date || "Not detected"}</dd>
+									<dt>Category</dt>
+									<dd>{scanDetail.category || "Not set"}</dd>
 									<dt>Total</dt>
 									<dd>{peso(scanDetail.total)}</dd>
 									<dt>Saved</dt>
@@ -427,6 +445,18 @@
 								<label>
 									Receipt date
 									<input bind:value={editForm.date} maxlength="100" />
+								</label>
+								<label>
+									Category
+									<select bind:value={editForm.category}>
+										<option value="">—</option>
+										{#if editForm.category && !CATEGORIES.includes(editForm.category)}
+											<option value={editForm.category}>{editForm.category}</option>
+										{/if}
+										{#each CATEGORIES as c}
+											<option value={c}>{c}</option>
+										{/each}
+									</select>
 								</label>
 								<label>
 									Total
@@ -598,6 +628,16 @@
 		margin-top: 0.35rem;
 		color: #64748b;
 	}
+	.summary-text .category {
+		display: inline-block;
+		margin-top: 0.3rem;
+		padding: 0.1rem 0.55rem;
+		border-radius: 999px;
+		background: #f0fdfa;
+		color: #0f766e;
+		font-size: 0.8rem;
+		font-weight: 600;
+	}
 	.summary-expander {
 		color: #0f766e;
 		font-size: 0.85rem;
@@ -677,12 +717,14 @@
 		color: #475569;
 		font-size: 0.9rem;
 	}
-	.editor input {
+	.editor input,
+	.editor select {
 		width: 100%;
 		box-sizing: border-box;
 		padding: 0.55rem;
 		border: 1px solid #cbd5e1;
 		border-radius: 6px;
+		background: white;
 		font: inherit;
 		color: #0f172a;
 	}

@@ -1,54 +1,3 @@
-# import cv2
-# import numpy as np
-# from fastapi import FastAPI, File, HTTPException, UploadFile
-# from fastapi.middleware.cors import CORSMiddleware
-# from pydantic import BaseModel
-
-# app = FastAPI(title="RESIBO API")
-
-# app.add_middleware(
-#     CORSMiddleware,
-#     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-#     allow_methods=["*"],
-#     allow_headers=["*"],
-# )
-
-
-# class Item(BaseModel):
-#     name: str
-#     price: float
-
-
-# class ScanResult(BaseModel):
-#     store: str | None = None
-#     date: str | None = None
-#     total: float | None = None
-#     items: list[Item] = []
-
-
-# @app.get("/health")
-# def health():
-#     return {"status": "ok"}
-
-
-# @app.post("/scan", response_model=ScanResult)
-# async def scan(file: UploadFile = File(...)):
-#     data = await file.read()
-#     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-#     if image is None:
-#         raise HTTPException(status_code=400, detail="Could not read the uploaded image.")
-
-#     return ScanResult(
-#         store="Sample Store",
-#         date="2026-11-29",
-#         total=245.00,
-#         items=[
-#             Item(name="Chickenjoy", price=99.00),
-#             Item(name="Spaghetti", price=70.00),
-#             Item(name="Iced Tea", price=76.00),
-#         ],
-#     )
-
 import re
 from contextlib import asynccontextmanager
 
@@ -105,6 +54,7 @@ class ScanRecord(ScanResult):
     created_at: str
     raw_lines: list[str]
 
+
 # ---------- OCR ----------
 def run_ocr(image: np.ndarray) -> list[str]:
     """Return receipt text as rows, merging text on the same visual line."""
@@ -129,32 +79,148 @@ def run_ocr(image: np.ndarray) -> list[str]:
 # ---------- Parsing ----------
 PRICE_RE = re.compile(r"(\d{1,3}(?:,\d{3})*(?:\.\d{2}))\s*$")
 DATE_RE = re.compile(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})")
-SKIP = ("subtotal", "change", "cash", "vat", "tax", "discount", "tendered")
 
+# exclude lines with these keywords
+EXCLUDE_KEYWORDS = (
+    # totals and adjustments
+    "subtotal", "amount due", "amount paid", "change", "tendered",
+    "vat", "vatable", "vat-exempt", "tax", "discount", "disc",
+    # payment methods
+    "cash", "card", "debit", "credit", "visa", "mastercard", "jcb", "amex",
+    "cheque", "online payment", "e-wallet", "ewallet",
+    # e-wallets and payment apps
+    "gcash", "g-cash", "g cash", "maya", "paymaya", "grabpay", "shopeepay",
+    "coins.ph", "paypal",
+    # banks
+    "bpi", "bdo", "metrobank", "unionbank", "landbank", "pnb", "rcbc",
+    "security bank", "chinabank", "eastwest", "bank",
+    # delivery platforms
+    "foodpanda", "grabfood",
+)
+EXCLUDE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(k) for k in EXCLUDE_KEYWORDS) + r")\b",
+    re.IGNORECASE,
+)
+
+# Keep these category names in sync with CATEGORIES in the receipts page.
+# Order matters: the first category with a match wins.
 CATEGORY_KEYWORDS = {
-    "Groceries": ("grocery", "supermarket", "market", "produce", "bakery", "deli"),
-    "Dining": ("restaurant", "cafe", "coffee", "fast food", "diner", "pizza", "burger"),
-    "Pharmacy": ("pharmacy", "drugstore", "medicine", "drugs"),
-    "Fuel": ("gas", "fuel", "petrol", "diesel", "station"),
-    "Retail": ("mall", "department store", "retail", "shop", "store"),
-    "Utilities": ("electric", "water", "internet", "phone", "utility", "bill"),
+    "Groceries": (
+        "grocery", "groceries", "supermarket", "puregold", "savemore",
+        "walter mart", "sm supermarket", "sm hypermarket", "robinsons supermarket",
+        "7-eleven", "7 eleven", "ministop", "uncle john's", "alfamart",
+        "bakery", "produce", "vegetables", "fruits", "meat", "seafood",
+        "rice", "poultry", "dairy", "canned goods", "market", "wet market",
+    ),
+
+    "Dining": (
+        "restaurant", "cafe", "coffee", "jollibee", "mcdonald", "mcdonald's",
+        "chowking", "mang inasal", "kfc", "greenwich", "starbucks",
+        "pizza", "burger", "fast food", "diner", "foodpanda",
+        "grabfood", "takeout", "takeaway", "food delivery",
+        "milktea", "milk tea", "bakery", "dunkin", "bonchon",
+        "taco bell", "subway", "wendy's", "pancake house",
+        "restaurant bill", "food and beverage",
+    ),
+
+    "Housing": (
+        "rent", "rental", "apartment", "condominium", "condo",
+        "boarding house", "dormitory", "dorm", "landlord",
+        "house payment", "mortgage", "property tax",
+        "association dues", "condo dues", "maintenance fee",
+        "home repair", "plumbing", "electrical repair",
+        "carpentry", "hardware", "construction materials",
+        "paint", "cement", "home improvement", "furniture",
+        "appliance repair", "cleaning service",
+    ),
+
+    "Utilities": (
+        "meralco", "maynilad", "manila water", "primewater",
+        "pldt", "converge", "globe at home", "smart broadband",
+        "electric", "electricity", "water bill", "water service",
+        "internet", "wifi", "broadband", "utility bill",
+        "electric bill", "monthly bill", "power bill",
+        "internet bill", "water district", "electric cooperative",
+        "cable tv", "subscription bill",
+    ),
+
+    "Transportation": (
+        "petron", "shell", "caltex", "phoenix", "seaoil",
+        "gasoline", "diesel", "unleaded", "fuel", "gas station",
+        "grab", "joyride", "angkas", "move it", "taxi",
+        "jeepney", "bus", "train", "lrt", "mrt", "p2p",
+        "commute", "fare", "toll fee", "tollway", "autosweep",
+        "easytrip", "parking fee", "parking", "transport",
+        "tricycle", "uv express", "motorcycle taxi",
+        "car wash", "vehicle repair", "automotive",
+        "oil change", "tire", "car maintenance",
+    ),
+
+    "Leisure": (
+        "movie", "cinema", "sm cinema", "ayala cinemas",
+        "concert", "event ticket", "ticket", "karaoke",
+        "videoke", "bowling", "arcade", "gaming",
+        "steam", "playstation", "xbox", "nintendo",
+        "netflix", "spotify", "disney+", "youtube premium",
+        "subscription", "hobby", "sports", "badminton",
+        "gym", "fitness", "travel", "hotel", "resort",
+        "vacation", "theme park", "museum", "recreation",
+        "shopping", "toys", "books", "entertainment",
+        "recreational activity",
+    ),
+
+    "Health": (
+        "pharmacy", "drugstore", "mercury drug", "watsons",
+        "southstar", "rose pharmacy", "medicine", "medication",
+        "prescription", "vitamins", "supplements",
+        "hospital", "clinic", "doctor", "consultation",
+        "medical", "dental", "dentist", "laboratory",
+        "diagnostic", "blood test", "checkup", "check-up",
+        "healthcare", "medical supplies", "first aid",
+        "eyeglasses", "optical", "vision care",
+        "therapy", "physical therapy",
+    ),
+
+    "Savings": (
+        "savings", "deposit", "bank deposit", "time deposit",
+        "emergency fund", "investment", "mutual fund",
+        "stocks", "bonds", "mp2", "pag-ibig savings",
+        "sss contribution", "retirement fund",
+        "money transfer to savings", "fund transfer",
+        "personal savings",
+    ),
+
+    "Retail": (
+        "department store", "national book store", "uniqlo",
+        "retail", "mall", "sm store", "robinsons department store",
+        "miniso", "mr diy", "daiso", "h&m", "zara",
+        "penshoppe", "bench", "watsons", "hardware store",
+        "appliance store", "electronics", "gadgets",
+        "clothing", "apparel", "shoes", "accessories",
+        "school supplies", "office supplies",
+    ),
 }
+
+def _has_keyword(text: str, keywords: tuple[str, ...]) -> bool:
+    # Whole-word match so "shell" doesn't match "shellfish"
+    return any(re.search(rf"\b{re.escape(k)}\b", text) for k in keywords)
 
 
 def detect_category(lines: list[str]) -> str | None:
-    joined = " ".join(lines).lower()
-    for category, keywords in CATEGORY_KEYWORDS.items():
-        if any(k in joined for k in keywords):
-            return category
+    header = " ".join(lines[:5]).lower()  # store name and branch are near the top
+    full = " ".join(lines).lower()
+    for text in (header, full):
+        for category, keywords in CATEGORY_KEYWORDS.items():
+            if _has_keyword(text, keywords):
+                return category
     return None
 
 
-def parse_receipt(lines: list[str], category: str | None = None) -> ScanResult:
+def parse_receipt(lines: list[str]) -> ScanResult:
     store = lines[0] if lines else None
     date = None
     total = None
     items: list[Item] = []
-    category_value = category
 
     for line in lines:
         low = line.lower()
@@ -169,20 +235,25 @@ def parse_receipt(lines: list[str], category: str | None = None) -> ScanResult:
 
         if "total" in low and "subtotal" not in low:
             total = price
-        elif not any(k in low for k in SKIP):
+        elif not EXCLUDE_RE.search(line):
             name = line[: price_match.start()].strip(" .:-x")
             if name:
                 items.append(Item(name=name, price=price))
 
-    return ScanResult(store=store, date=date, total=total, category=category_value, items=items)
+    return ScanResult(
+        store=store,
+        date=date,
+        total=total,
+        category=detect_category(lines),
+        items=items,
+    )
 
 
 # ---------- Routes ----------
-
-
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
 
 @app.post("/scan", response_model=ScanResult)
 async def scan(file: UploadFile = File(...)):
@@ -193,8 +264,6 @@ async def scan(file: UploadFile = File(...)):
 
     lines = await run_in_threadpool(run_ocr, image)
     result = parse_receipt(lines)
-    category = detect_category(lines) or result.category
-    result.category = category
     result.id = await run_in_threadpool(
         db.save_scan,
         file.filename,
