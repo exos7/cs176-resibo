@@ -218,6 +218,16 @@ def delete_scan(scan_id: int):
     return Response(status_code=204)
 
 
+@app.put("/scans/{scan_id}", response_model=ScanRecord)
+def update_scan(scan_id: int, result: ScanResult):
+    if not db.update_scan(scan_id, result.model_dump(exclude={"id"})):
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    record = db.get_scan(scan_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    return record
+
+
 @app.get("/scans/{scan_id}", response_model=ScanRecord)
 def get_scan(scan_id: int):
     rec = db.get_scan(scan_id)
