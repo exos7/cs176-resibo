@@ -86,6 +86,23 @@ def delete_scan(scan_id: int) -> bool:
         return cur.rowcount > 0
 
 
+def update_scan(scan_id: int, result: dict) -> bool:
+    with get_conn() as conn:
+        cur = conn.execute(
+            "UPDATE scans SET store = ?, date = ?, total = ? WHERE id = ?",
+            (result["store"], result["date"], result["total"], scan_id),
+        )
+        if cur.rowcount == 0:
+            return False
+
+        conn.execute("DELETE FROM scan_items WHERE scan_id = ?", (scan_id,))
+        conn.executemany(
+            "INSERT INTO scan_items (scan_id, name, price) VALUES (?, ?, ?)",
+            [(scan_id, item["name"], item["price"]) for item in result["items"]],
+        )
+        return True
+
+
 def list_scans() -> list[dict]:
     # Leaves out the image blob and raw text so the list stays small
     with get_conn() as conn:
