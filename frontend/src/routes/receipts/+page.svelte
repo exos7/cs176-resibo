@@ -7,6 +7,8 @@
 	let scans = $state([]);
 	let loading = $state(true);
 	let error = $state("");
+	let deletingId = $state(null);
+	let deleteError = $state("");
 
 	onMount(() => {
 		void loadScans();
@@ -32,6 +34,43 @@
 						: String(e);
 		} finally {
 			loading = false;
+		}
+	}
+
+	/** @param {{ id: number, store: string | null }} scan */
+	async function deleteScan(scan) {
+		const name = scan.store || `Receipt #${scan.id}`;
+		if (
+			!window.confirm(
+				`Delete ${name}? Its saved image and extracted data will also be permanently deleted.`,
+			)
+		) {
+			return;
+		}
+
+		deletingId = scan.id;
+		deleteError = "";
+		try {
+			const response = await fetch(`${API_URL}/scans/${scan.id}`, {
+				method: "DELETE",
+			});
+			if (response.status === 404) {
+				throw new Error("This receipt was not found. Refresh the history and try again.");
+			}
+			if (!response.ok) {
+				throw new Error(`Could not delete receipt (${response.status}).`);
+			}
+
+			scans = scans.filter((entry) => entry.id !== scan.id);
+		} catch (e) {
+			deleteError =
+				e instanceof TypeError
+					? `Could not reach the server at ${API_URL}. Is the backend running?`
+					: e instanceof Error
+						? e.message
+						: String(e);
+		} finally {
+			deletingId = null;
 		}
 	}
 
@@ -80,10 +119,25 @@
 					<p>{scan.date || "Receipt date not detected"}</p>
 					<small>Saved {scan.created_at}</small>
 				</div>
-				<strong class="total">{peso(scan.total)}</strong>
+				<div class="receipt-actions">
+					<strong class="total">{peso(scan.total)}</strong>
+					<button
+						type="button"
+						class="delete"
+						onclick={() => deleteScan(scan)}
+						disabled={deletingId !== null}
+						aria-label={`Delete ${scan.store || `receipt ${scan.id}`}`}
+					>
+						{deletingId === scan.id ? "Deleting..." : "Delete"}
+					</button>
+				</div>
 			</li>
 		{/each}
 	</ul>
+{/if}
+
+{#if deleteError}
+	<p class="error" role="alert">{deleteError}</p>
 {/if}
 
 <style>
@@ -116,6 +170,13 @@
 	button:disabled {
 		opacity: 0.6;
 		cursor: wait;
+	}
+	button.delete {
+		border-color: #fecaca;
+		color: #b91c1c;
+	}
+	button.delete:hover:not(:disabled) {
+		background: #fef2f2;
 	}
 	.notice,
 	.error {
@@ -166,6 +227,12 @@
 		display: block;
 		margin-top: 0.35rem;
 		color: #64748b;
+	}
+	.receipt-actions {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		gap: 0.65rem;
 	}
 	.total {
 		white-space: nowrap;
