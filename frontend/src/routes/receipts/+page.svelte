@@ -155,6 +155,18 @@
 			items.push({ name, price });
 		}
 
+		if (total !== null) {
+			const itemsTotalCents = items.reduce(
+				(sum, item) => sum + Math.round((item.price + Number.EPSILON) * 100),
+				0,
+			);
+			const totalCents = Math.round((total + Number.EPSILON) * 100);
+			if (itemsTotalCents !== totalCents) {
+				editError = `The items add up to ${peso(itemsTotalCents / 100)}, but the receipt total is ${peso(total)}. Update the items or total before saving.`;
+				return;
+			}
+		}
+
 		savingEdit = true;
 		editError = "";
 		try {
