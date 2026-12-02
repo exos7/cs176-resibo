@@ -26,8 +26,8 @@
 
 	const API_URL: string = env.PUBLIC_API_URL ?? "http://localhost:8000";
 
-	// Keep in sync with CATEGORY_KEYWORDS in the backend's main.py
-	const CATEGORIES = ["Groceries", "Dining", "Pharmacy", "Fuel", "Retail", "Utilities"];
+	// Category names come from the backend so the two never drift apart
+	let CATEGORIES: string[] = $state([]);
 
 	let scans: ScanSummary[] = $state([]);
 	let loading: boolean = $state(true);
@@ -46,7 +46,17 @@
 
 	onMount(() => {
 		void loadScans();
+		void loadCategories();
 	});
+
+	async function loadCategories(): Promise<void> {
+		try {
+			const response = await fetch(`${API_URL}/categories`);
+			if (response.ok) CATEGORIES = await response.json();
+		} catch {
+			// The editor still works without the list; loadScans reports connection errors
+		}
+	}
 
 	async function loadScans(): Promise<void> {
 		loading = true;
