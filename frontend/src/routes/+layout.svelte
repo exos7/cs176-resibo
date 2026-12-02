@@ -37,6 +37,8 @@
 		padding: 0.75rem 1rem;
 		background: #0f766e;
 		color: white;
+		height: 3rem;
+		font-size: 1.25rem;
 	}
 	nav a {
 		color: #ccfbf1;
