@@ -1,4 +1,5 @@
 <script>
+	import { onDestroy } from "svelte";
 	import { env } from "$env/dynamic/public";
 
 	const API_URL = env.PUBLIC_API_URL ?? "http://localhost:8000";
@@ -14,6 +15,76 @@
 
 	/** @type {HTMLInputElement} */
 	let input;
+
+	// ---------- Camera ----------
+	/** @type {MediaStream | null} */
+	let stream = $state(null);
+	let cameraStarting = $state(false);
+	/** @type {HTMLVideoElement | undefined} */
+	let video = $state();
+
+	// Attach the stream once the <video> element is on the page
+	$effect(() => {
+		if (video && stream) video.srcObject = stream;
+	});
+
+	onDestroy(stopCamera);
+
+	async function startCamera() {
+		error = "";
+		// getUserMedia only works on https or localhost; fall back to the
+		// file picker, which still offers the camera on phones
+		if (!navigator.mediaDevices?.getUserMedia) {
+			input.click();
+			return;
+		}
+		cameraStarting = true;
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({
+				video: {
+					facingMode: { ideal: "environment" }, // back camera on phones
+					width: { ideal: 1920 }, // higher resolution reads better in OCR
+					height: { ideal: 1080 },
+				},
+				audio: false,
+			});
+		} catch (e) {
+			const name = e instanceof DOMException ? e.name : "";
+			error =
+				name === "NotAllowedError"
+					? "Camera access was blocked. Allow it in your browser settings, or choose an image instead."
+					: name === "NotFoundError"
+						? "No camera was found on this device. Choose an image instead."
+						: "Could not start the camera. Choose an image instead.";
+		} finally {
+			cameraStarting = false;
+		}
+	}
+
+	function stopCamera() {
+		stream?.getTracks().forEach((t) => t.stop());
+		stream = null;
+	}
+
+	function capturePhoto() {
+		if (!video || !video.videoWidth) return;
+		const canvas = document.createElement("canvas");
+		canvas.width = video.videoWidth;
+		canvas.height = video.videoHeight;
+		canvas.getContext("2d")?.drawImage(video, 0, 0);
+		canvas.toBlob(
+			(blob) => {
+				if (!blob) {
+					error = "Could not capture the photo. Try again.";
+					return;
+				}
+				stopCamera();
+				setFile(new File([blob], `receipt-${Date.now()}.jpg`, { type: "image/jpeg" }));
+			},
+			"image/jpeg",
+			0.92,
+		);
+	}
 
 	/** @param {File | undefined | null} f */
 	function setFile(f) {
@@ -83,7 +154,24 @@
 
 <h1>Scan a receipt</h1>
 
-{#if !file}
+{#if stream}
+	<div class="camera">
+		<video bind:this={video} autoplay playsinline muted></video>
+		<p class="hint">Fit the whole receipt in the frame, flat and well lit.</p>
+	</div>
+	<div class="actions">
+		<button type="button" class="secondary" onclick={stopCamera}>Cancel</button>
+		<button type="button" class="primary" onclick={capturePhoto}>Capture</button>
+	</div>
+{:else if !file}
+	<button
+		type="button"
+		class="primary camera-button"
+		onclick={startCamera}
+		disabled={cameraStarting}
+	>
+		{cameraStarting ? "Starting camera…" : "📷 Take photo"}
+	</button>
 	<button
 		type="button"
 		class="dropzone"
@@ -100,8 +188,8 @@
 			setFile(e.dataTransfer?.files[0]);
 		}}
 	>
-		<span class="icon" aria-hidden="true">📷</span>
-		<strong>Take a photo or choose an image</strong>
+		<span class="icon" aria-hidden="true">🖼️</span>
+		<strong>Choose an image</strong>
 		<span class="hint">or drag and drop it here</span>
 	</button>
 {:else}
@@ -115,7 +203,7 @@
 			onclick={reset}
 			disabled={loading}
 		>
-			Choose another
+			Retake / choose another
 		</button>
 		<button
 			type="button"
@@ -132,7 +220,6 @@
 	bind:this={input}
 	type="file"
 	accept="image/*"
-	capture="environment"
 	hidden
 	onchange={(e) => setFile(e.currentTarget.files?.[0])}
 />
@@ -211,6 +298,36 @@
 	.dropzone.dragging {
 		border-color: #0f766e;
 		background: #f0fdfa;
+	}
+	.camera-button {
+		width: 100%;
+		margin-bottom: 0.75rem;
+		padding: 0.85rem;
+		border-radius: 8px;
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.camera-button:disabled {
+		opacity: 0.6;
+		cursor: wait;
+	}
+	.camera {
+		padding: 0.5rem;
+		border-radius: 12px;
+		background: #0f172a;
+		text-align: center;
+	}
+	.camera video {
+		display: block;
+		width: 100%;
+		max-height: 60vh;
+		border-radius: 8px;
+		object-fit: contain;
+	}
+	.camera .hint {
+		margin: 0.5rem 0 0.25rem;
+		color: #cbd5e1;
 	}
 	.icon {
 		font-size: 2.5rem;
