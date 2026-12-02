@@ -56,6 +56,23 @@ class ScanRecord(ScanResult):
 
 
 # ---------- OCR ----------
+
+MAX_OCR_SIDE = 4000  # longest side in pixels; larger images are shrunk
+
+
+def resize_for_ocr(image: np.ndarray, max_side: int = MAX_OCR_SIDE) -> np.ndarray:
+    """Shrink very large photos so OCR runs faster. Smaller images are left as is."""
+    h, w = image.shape[:2]
+    longest = max(h, w)
+    if longest <= max_side:
+        return image
+    scale = max_side / longest
+    return cv2.resize(
+        image,
+        (round(w * scale), round(h * scale)),
+        interpolation=cv2.INTER_AREA,  # best choice for shrinking
+    )
+
 def run_ocr(image: np.ndarray) -> list[str]:
     """Return receipt text as rows, merging text on the same visual line."""
     res = ocr.predict(image)[0]
@@ -87,7 +104,7 @@ DATE_RE = re.compile(
 EXCLUDE_KEYWORDS = (
     # totals and adjustments
     "subtotal", "amount due", "amount paid", "change", "tendered",
-    "vat", "vatable", "vat-exempt", "tax", "discount", "disc",
+    "vat", "vatable", "vat-exempt", "tax", "discount", "disc", "sales", "rated",
     # payment methods
     "cash", "card", "debit", "credit", "visa", "mastercard", "jcb", "amex",
     "cheque", "online payment", "e-wallet", "ewallet",
@@ -265,7 +282,7 @@ async def scan(file: UploadFile = File(...)):
     if image is None:
         raise HTTPException(status_code=400, detail="Could not read the uploaded image.")
 
-    lines = await run_in_threadpool(run_ocr, image)
+    lines = await run_in_threadpool(run_ocr, resize_for_ocr(image))
     result = parse_receipt(lines)
     result.id = await run_in_threadpool(
         db.save_scan,
