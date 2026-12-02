@@ -78,7 +78,10 @@ def run_ocr(image: np.ndarray) -> list[str]:
 
 # ---------- Parsing ----------
 PRICE_RE = re.compile(r"(\d{1,3}(?:,\d{3})*(?:\.\d{2}))\s*$")
-DATE_RE = re.compile(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})")
+# Lookarounds stop OCR noise like "11/06/264" from being read as a date
+DATE_RE = re.compile(
+    r"(?<!\d)(\d{1,2}[/-]\d{1,2}[/-](?:\d{4}|\d{2})|\d{4}[/-]\d{1,2}[/-]\d{1,2})(?!\d)"
+)
 
 # exclude lines with these keywords
 EXCLUDE_KEYWORDS = (
@@ -102,7 +105,7 @@ EXCLUDE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Keep these category names in sync with CATEGORIES in the receipts page.
+# The frontend reads these category names from GET /categories.
 # Order matters: the first category with a match wins.
 CATEGORY_KEYWORDS = {
     "Groceries": (
@@ -273,6 +276,23 @@ async def scan(file: UploadFile = File(...)):
         result.model_dump(),
     )
     return result
+
+
+@app.get("/categories")
+def list_categories() -> list[str]:
+    return list(CATEGORY_KEYWORDS)
+
+
+@app.get("/budgets")
+def get_budgets() -> dict[str, float]:
+    return db.get_budgets()
+
+
+@app.put("/budgets")
+def set_budgets(budgets: dict[str, float | None]) -> dict[str, float]:
+    if any(v is not None and v < 0 for v in budgets.values()):
+        raise HTTPException(status_code=422, detail="Budgets cannot be negative.")
+    return db.set_budgets(budgets)
 
 
 @app.get("/scans")

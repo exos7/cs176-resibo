@@ -47,6 +47,11 @@ def init_db() -> None:
             );
 
             CREATE INDEX IF NOT EXISTS idx_items_scan ON scan_items(scan_id);
+
+            CREATE TABLE IF NOT EXISTS budgets (
+                category      TEXT PRIMARY KEY,
+                monthly_limit REAL NOT NULL CHECK (monthly_limit >= 0)
+            );
             """
         )
         _migrate_db(conn)
@@ -151,3 +156,24 @@ def get_image(scan_id: int) -> sqlite3.Row | None:
         return conn.execute(
             "SELECT image, content_type FROM scans WHERE id = ?", (scan_id,)
         ).fetchone()
+
+
+def get_budgets() -> dict[str, float]:
+    with get_conn() as conn:
+        rows = conn.execute("SELECT category, monthly_limit FROM budgets").fetchall()
+        return {r["category"]: r["monthly_limit"] for r in rows}
+
+
+def set_budgets(budgets: dict[str, float | None]) -> dict[str, float]:
+    """Upsert the given limits; a None limit removes that category's budget."""
+    with get_conn() as conn:
+        for category, limit in budgets.items():
+            if limit is None:
+                conn.execute("DELETE FROM budgets WHERE category = ?", (category,))
+            else:
+                conn.execute(
+                    """INSERT INTO budgets (category, monthly_limit) VALUES (?, ?)
+                       ON CONFLICT(category) DO UPDATE SET monthly_limit = excluded.monthly_limit""",
+                    (category, limit),
+                )
+    return get_budgets()
